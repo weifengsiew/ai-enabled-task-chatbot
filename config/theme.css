@@ -1,0 +1,45 @@
+<style>
+:root {
+    --meow-cream: #fff8ee;
+    --meow-ivory: #fffcf7;
+    --meow-charcoal: #292522;
+    --meow-ginger: #d97745;
+    --meow-sage: #7b9a82;
+    --meow-rose: #c96b68;
+    --meow-lavender: #a99bc7;
+}
+
+body,
+[data-testid="stAppViewContainer"] {
+    background: var(--meow-cream);
+    color: var(--meow-charcoal);
+}
+
+[data-testid="stSidebar"] {
+    background: var(--meow-ivory);
+    border-right: 1px solid color-mix(in srgb, var(--meow-ginger) 22%, transparent);
+}
+
+[data-testid="stChatMessage"] {
+    border-radius: 0.8rem;
+    border: 1px solid color-mix(in srgb, var(--meow-ginger) 18%, transparent);
+}
+
+button[kind="primary"] {
+    background: var(--meow-ginger);
+    border-color: var(--meow-ginger);
+}
+
+button[kind="primary"]:hover {
+    background: #bd5e31;
+    border-color: #bd5e31;
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --meow-cream: #211d1a;
+        --meow-ivory: #2b2622;
+        --meow-charcoal: #fff8ee;
+    }
+}
+</style>

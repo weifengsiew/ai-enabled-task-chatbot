@@ -15,11 +15,6 @@ Before reporting a feature as complete:
    the CI scope and documentation deliberately.
 4. Report the exact commands and results.
 
-The maintained application is under `src/` and its tests are under `tests/`. The `inherited/`
-application is a separate legacy application and is not included in maintained-application CI
-checks unless its checks are passing.
-
-
 ## Coding practices
 
 See the project documentation for the detailed guidance:

@@ -6,10 +6,11 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from streamlit.testing.v1 import AppTest
 
 from meow import task_assistant
+from meow.configuration import CAT_ASSET_DIRECTORY
 from meow.streamlit_application import (
-    CAT_ASSET_DIRECTORY,
     CAT_ASSETS,
     CAT_THEME_CSS,
     _authenticate,
@@ -86,6 +87,46 @@ def test_streamlit_command_execution_is_user_scoped() -> None:
     assert len(Tasks("bob")) == 0
 
 
+def test_chat_workspace_is_ai_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The chat workspace sends questions only through Meow AI."""
+    monkeypatch.setenv("MEOW_LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("MEOW_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("MEOW_LLM_MODEL", "test-model")
+    app_file = Path(task_assistant.__file__).with_name("streamlit_application.py")
+    app = AppTest.from_file(app_file)
+    app.run()
+    app.session_state.username = "alice"
+
+    app.run()
+
+    assert [field.label for field in app.text_input] == ["Chat with Meow"]
+    assert "Send" in [button.label for button in app.button]
+    send = next(button for button in app.button if button.label == "Send")
+    assert send.disabled is False
+    assert "Submit" not in [button.label for button in app.button]
+    assert "Ask Meow AI" not in [button.label for button in app.button]
+    assert "🤖 Enable LLM" not in [button.label for button in app.button]
+
+
+def test_chat_send_is_disabled_when_llm_configuration_is_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Chat explains missing LLM configuration and disables sending."""
+    monkeypatch.delenv("MEOW_LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("MEOW_LLM_API_KEY", raising=False)
+    monkeypatch.delenv("MEOW_LLM_MODEL", raising=False)
+    app_file = Path(task_assistant.__file__).with_name("streamlit_application.py")
+    app = AppTest.from_file(app_file)
+    app.run()
+    app.session_state.username = "alice"
+
+    app.run()
+
+    send = next(button for button in app.button if button.label == "Send")
+    assert send.disabled is True
+    assert "MEOW_LLM_BASE_URL" in app.error[0].value
+
+
 def test_task_search_matches_supported_attributes() -> None:
     """Search matching supports task text and task metadata."""
     _run_command("alice", "todo buy groceries")
@@ -137,6 +178,18 @@ def test_llm_reports_missing_configuration(monkeypatch: pytest.MonkeyPatch) -> N
     assert "MEOW_LLM_BASE_URL" in response
 
 
+def test_llm_configuration_ignores_obsolete_api_style(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The configured endpoint determines its own OpenAI-compatible provider."""
+    monkeypatch.setenv("MEOW_LLM_API_STYLE", "unused")
+    monkeypatch.setenv("MEOW_LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("MEOW_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("MEOW_LLM_MODEL", "test-model")
+
+    assert task_assistant.llm_configuration_error() is None
+
+
 def test_llm_uses_user_tasks_and_configured_openai_endpoint(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -144,6 +197,12 @@ def test_llm_uses_user_tasks_and_configured_openai_endpoint(
     monkeypatch.setenv("MEOW_LLM_BASE_URL", "https://example.test/v1")
     monkeypatch.setenv("MEOW_LLM_API_KEY", "test-key")
     monkeypatch.setenv("MEOW_LLM_MODEL", "FW-DeepSeek-V4.1-Flash")
+    monkeypatch.setattr(
+        task_assistant,
+        "TASK_ASSISTANT_PROMPT",
+        "Prompt loaded from file.",
+    )
+    monkeypatch.setattr(task_assistant, "LLM_HISTORY_MESSAGE_LIMIT", 1)
     captured: dict[str, Any] = {}
 
     class FakeCompletions:
@@ -152,7 +211,8 @@ def test_llm_uses_user_tasks_and_configured_openai_endpoint(
             return SimpleNamespace(
                 choices=[
                     SimpleNamespace(
-                        message=SimpleNamespace(content="Try the deadline first.")
+                        finish_reason="stop",
+                        message=SimpleNamespace(content="Try the deadline first."),
                     )
                 ]
             )
@@ -165,11 +225,56 @@ def test_llm_uses_user_tasks_and_configured_openai_endpoint(
     monkeypatch.setattr(task_assistant, "OpenAI", FakeClient)
     _run_command("alice", "todo buy groceries")
 
-    response = task_assistant.ask_task_assistant("alice", "What is on my list?")
+    response = task_assistant.ask_task_assistant(
+        "alice",
+        "What is on my list?",
+        (("user", "Older message"), ("assistant", "Latest message")),
+    )
 
     assert response == "Try the deadline first."
     assert captured["base_url"] == "https://example.test/v1"
     assert captured["model"] == "FW-DeepSeek-V4.1-Flash"
+    assert "max_retries" not in captured
+    assert "timeout" not in captured
     system_message = captured["messages"][0]["content"]
-    assert "buy groceries" in system_message
-    assert "alice" not in system_message
+    assert system_message == "Prompt loaded from file."
+    task_context_message = captured["messages"][1]["content"]
+    assert task_context_message.startswith("<task_context>\n")
+    assert task_context_message.endswith("\n</task_context>")
+    assert "buy groceries" in task_context_message
+    assert "alice" not in task_context_message
+    assert captured["messages"][2] == {
+        "role": "assistant",
+        "content": "Latest message",
+    }
+
+
+def test_llm_does_not_return_incomplete_response(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AI assistance does not present truncated model output as complete."""
+    monkeypatch.setenv("MEOW_LLM_BASE_URL", "https://example.test/v1")
+    monkeypatch.setenv("MEOW_LLM_API_KEY", "test-key")
+    monkeypatch.setenv("MEOW_LLM_MODEL", "FW-DeepSeek-V4.1-Flash")
+
+    class FakeCompletions:
+        def create(self, **kwargs: Any) -> Any:
+            return SimpleNamespace(
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="length",
+                        message=SimpleNamespace(content="Truncated answer"),
+                    )
+                ]
+            )
+
+    class FakeClient:
+        def __init__(self, **kwargs: Any) -> None:
+            self.chat = SimpleNamespace(completions=FakeCompletions())
+
+    monkeypatch.setattr(task_assistant, "OpenAI", FakeClient)
+
+    response = task_assistant.ask_task_assistant("alice", "What is on my list?")
+
+    assert response == "The task assistant returned an incomplete answer (length)."
+    assert "Truncated answer" not in response

@@ -1,0 +1,1 @@
+If the user wants an action, explain that you are read-only and direct them to the appropriate guided workspace: Create task, View task, or Search and update task. Do not suggest direct commands.

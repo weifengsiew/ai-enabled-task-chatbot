@@ -46,7 +46,12 @@ uv run streamlit run src/meow/streamlit_application.py \
 
 Then open [http://127.0.0.1:7860](http://127.0.0.1:7860) in your browser.
 
-To enable AI assistance, configure the OpenAI-compatible LLM endpoint, model, and API key, then enable **Ask Meow AI** in Streamlit. See the [LLM setup instructions](STREAMLIT_USER_GUIDE.md#configure-the-api-key-and-start-meow-with-llm-assistance).
+## Configuration
+
+Non-secret settings, theme CSS, and AI prompts live in `config/` and `prompts/`.
+Export secrets and deployment settings before startup; `MEOW_DATA_DIR` overrides
+the configured data directory. Meow AI activates automatically when its endpoint,
+model, and API key are set. See the [LLM setup instructions](STREAMLIT_USER_GUIDE.md#configure-the-api-key-and-start-meow-with-llm-assistance).
 
 ## Project Motivation
 
@@ -59,6 +64,7 @@ This project explores how LLM-powered conversational interfaces can make everyda
   - Interface modules: `command_line_interface.py` and `streamlit_application.py` handle user interaction.
   - Command modules: `read_task_commands.py`, `add_task_commands.py`, and `modify_task_commands.py` handle task queries, creation, and updates.
   - Supporting modules: `parser.py` parses dates, times, and task numbers; `task.py` defines task types and their display and serialization; `tasks.py` manages the task list and JSON loading and saving.
+  - Configuration: `configuration.py` loads non-secret settings from `config/app.toml` and environment overrides.
 - Automated quality checks: GitHub Actions runs tests, ruff linting and formatting, and mypy type hint checking.
 - Reproducible dependencies: `uv.lock` records dependency versions for consistent installs.
 

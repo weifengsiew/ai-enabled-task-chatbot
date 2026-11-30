@@ -51,11 +51,20 @@ Configured users can be supplied before startup:
 export MEOW_USERS="alice:choose-a-password,bob:choose-another-password"
 ```
 
+Non-secret application settings are versioned in `config/app.toml`. To store
+accounts and tasks somewhere other than its configured `data` directory, set:
+
+```bash
+export MEOW_DATA_DIR="/path/to/meow-data"
+```
+
+Meow does not load `.env` files automatically, so export environment variables
+before starting the application.
+
 To enable AI assistance, configure the OpenAI-compatible LiteLLM endpoint
 before starting Meow:
 
 ```bash
-export MEOW_LLM_API_STYLE="openai"
 export MEOW_LLM_BASE_URL="https://your-llm-endpoint.example.com/v1"
 export MEOW_LLM_API_KEY="your-api-key"
 export MEOW_LLM_MODEL="your-model-name"
@@ -75,7 +84,6 @@ Add the following lines, replacing the placeholders with the base URL, model
 name, and API key supplied by your LLM provider or administrator:
 
 ```bash
-export MEOW_LLM_API_STYLE="openai"
 export MEOW_LLM_BASE_URL="https://your-llm-endpoint.example.com/v1"
 export MEOW_LLM_MODEL="your-model-name"
 export MEOW_LLM_API_KEY="your-api-key"
@@ -97,42 +105,33 @@ Start Meow from the project directory:
 uv run streamlit run src/meow/streamlit_application.py --server.port 7860
 ```
 
-Open [http://127.0.0.1:7860](http://127.0.0.1:7860), sign in, select
-**Enable LLM**, and enable **Ask Meow AI in Chat about task**. Then go to
-**Chat about task** and use **Ask Meow AI**.
+Open [http://127.0.0.1:7860](http://127.0.0.1:7860) and sign in. Meow AI is
+enabled automatically when the LLM configuration is detected. Go to **Chat
+about task**, enter a message under **Chat with Meow**, and select **Send**.
 
 Do not commit `~/.zshrc` or the API key to the repository. If the key is ever
 exposed, rotate it and update the value in `~/.zshrc`.
 
 Keep the API key out of source control. Meow sends the signed-in user's task
-context to the configured endpoint only when **Ask Meow AI** is selected.
+context to the configured endpoint only when **Send** is selected.
 
 ## Workspace
 
 After signing in, use the left navigation to select:
 
-- **Chat about task** — enter direct Meow commands.
-- **Enable LLM** — check the LLM configuration and enable AI assistance for
-  task chat.
+- **Chat about task** — ask Meow AI questions about your tasks.
 - **Create task** — create a task with a guided form.
 - **View task** — filter tasks by type.
 - **Search and update task** — find, edit, complete, or delete a task.
 
-The conversation panel shows your commands and Meow's responses. **Clear**
+The conversation panel shows your questions and Meow's responses. **Clear**
 removes the displayed conversation without deleting saved tasks.
 
-In **Enable LLM**, confirm that the configured endpoint and model are detected,
-then enable **Ask Meow AI in Chat about task**. In **Chat about task**, use
-**Submit** for normal Meow commands and **Ask Meow AI** for natural-language help
-such as “Which task should I do next?” The AI assistant is read-only; it can
-suggest a Meow command but does not directly modify tasks.
-
-When Meow AI suggests an action, it places the exact Meow command in a
-copyable code block. Copy it, paste it into the Command box, and select
-**Submit** to execute it.
-
-The LLM enablement choice is retained while navigating within the current Meow
-session. After restarting Meow, open **Enable LLM** and enable it again.
+In **Chat about task**, ask a natural-language question such as “Which task
+should I do next?” and select **Send**. If the required LLM configuration is
+missing, **Send** is disabled and the missing environment variables are shown.
+The AI assistant is read-only and does not directly modify tasks; use the
+guided task workspaces to create or change tasks.
 
 ## Create tasks
 
@@ -167,27 +166,6 @@ not renumber or reuse existing IDs.
 To delete a selected task, confirm the deletion and select **Delete**. The task
 is removed from your saved task list and search results.
 
-## Direct commands
-
-The **Command** box supports these commands:
-
-```text
-todo buy groceries /on 2026-10-10
-deadline submit report /by 2026-10-10 1700
-event project meeting /from 2026-10-10 0900 /to 2026-10-10 1000
-recurring exercise /every Wednesday at 21:00
-list
-find report
-filter todo
-mark 1
-unmark 1
-note 1 include receipts
-delete 1
-```
-
-Use `YYYY-MM-DD` for dates and four-digit `HHMM` for times. Use `/by` for
-deadline commands; Meow also accepts `/due` as an alias.
-
 ## Stop Meow
 
 Select **Close Meow**, confirm the action, and Meow will stop the current local
@@ -198,6 +176,6 @@ server. Restart it from the terminal to use it again.
 - If the page does not load, confirm that the Streamlit process is still
   running in the terminal.
 - If port `7860` is occupied, start Meow on another local port.
-- If tasks appear missing, sign in with the same username and start Meow from
-  the same project directory where `data/users/` is stored.
+- If tasks appear missing, sign in with the same username and confirm the
+  configured data directory or `MEOW_DATA_DIR` value.
 - Stop the server with `Ctrl+C` in the terminal when necessary.

@@ -21,7 +21,6 @@ htmlcov/
 # Local environment/configuration
 .env
 .env.*
-!.env.example
 
 # Editor metadata
 .vscode/

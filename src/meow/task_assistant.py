@@ -1,29 +1,24 @@
 """Provide optional AI assistance for Meow's task workspace."""
 
-from __future__ import annotations
-
 import os
 from collections.abc import Sequence
 from typing import Any, cast
 
-from openai import (
-    OpenAI,
-    OpenAIError,
-)
+from openai import OpenAI, OpenAIError
 
+from meow.configuration import LLM_HISTORY_MESSAGE_LIMIT, PROMPT_FILES
 from meow.tasks import Tasks
 
-LLM_STYLE_VARIABLE = "MEOW_LLM_API_STYLE"
 LLM_BASE_URL_VARIABLE = "MEOW_LLM_BASE_URL"
 LLM_API_KEY_VARIABLE = "MEOW_LLM_API_KEY"
 LLM_MODEL_VARIABLE = "MEOW_LLM_MODEL"
+TASK_ASSISTANT_PROMPT = "\n\n".join(
+    path.read_text(encoding="utf-8").strip() for path in PROMPT_FILES
+)
 
 
 def llm_configuration_error() -> str | None:
     """Return a user-facing configuration error, or None when configured."""
-    style = os.environ.get(LLM_STYLE_VARIABLE, "openai").casefold()
-    if style != "openai":
-        return f"Unsupported LLM API style: {style}. Use MEOW_LLM_API_STYLE=openai."
     missing = [
         name
         for name in (LLM_BASE_URL_VARIABLE, LLM_API_KEY_VARIABLE, LLM_MODEL_VARIABLE)
@@ -35,10 +30,34 @@ def llm_configuration_error() -> str | None:
 
 
 def _task_context(username: str) -> str:
+    """Return the user's tasks as model context."""
     tasks = Tasks(username)
     if not len(tasks):
         return "The user has no saved tasks."
     return "\n".join(f"#{task.task_id}: {task}" for task in tasks)
+
+
+def _build_messages(
+    username: str,
+    question: str,
+    conversation: Sequence[tuple[str, str]],
+) -> list[dict[str, str]]:
+    """Build the role-tagged messages for a task-assistant request."""
+    return [
+        {
+            "role": "system",
+            "content": TASK_ASSISTANT_PROMPT,
+        },
+        {
+            "role": "user",
+            "content": f"<task_context>\n{_task_context(username)}\n</task_context>",
+        },
+        *(
+            {"role": role, "content": content}
+            for role, content in conversation[-LLM_HISTORY_MESSAGE_LIMIT:]
+        ),
+        {"role": "user", "content": question},
+    ]
 
 
 def ask_task_assistant(
@@ -47,51 +66,25 @@ def ask_task_assistant(
     conversation: Sequence[tuple[str, str]] = (),
 ) -> str:
     """Ask the configured LLM for read-only assistance with the user's tasks."""
-    configuration_error = llm_configuration_error()
-    if configuration_error is not None:
+    if configuration_error := llm_configuration_error():
         return configuration_error
 
-    messages: list[dict[str, str]] = [
-        {
-            "role": "system",
-            "content": (
-                "You are Meow's task assistant. Help the user understand and "
-                "navigate their tasks. Use only the task context provided. "
-                "Do not invent tasks and do not claim to modify, complete, or "
-                "delete anything. If the user wants an action, suggest the "
-                "exact Meow command they can submit. Put the command alone in "
-                "a fenced text code block so it can be copied and pasted. "
-                "Use only these command forms: `todo <description> [/on "
-                "YYYY-MM-DD]`; `deadline <description> /by YYYY-MM-DD "
-                "[HHMM]`; `event <description> /from YYYY-MM-DD HHMM /to "
-                "YYYY-MM-DD HHMM`; and `recurring <description> /every "
-                "<weekday> at HH:MM`. Use ISO dates (YYYY-MM-DD), four-digit "
-                "HHMM times for deadline and event commands, and `/by`—not "
-                "`/due`—when creating a deadline. "
-                "Keep answers concise.\n\n"
-                f"Current task context:\n{_task_context(username)}"
-            ),
-        }
-    ]
-    messages.extend(
-        {"role": role, "content": content} for role, content in conversation[-8:]
-    )
-    messages.append({"role": "user", "content": question})
-
     try:
-        client = OpenAI(
+        response = OpenAI(
             api_key=os.environ[LLM_API_KEY_VARIABLE],
             base_url=os.environ[LLM_BASE_URL_VARIABLE],
-            max_retries=0,
-            timeout=30.0,
-        )
-        response = client.chat.completions.create(
+        ).chat.completions.create(
             model=os.environ[LLM_MODEL_VARIABLE],
-            messages=cast(Any, messages),
+            messages=cast(Any, _build_messages(username, question, conversation)),
         )
     except (OpenAIError, ValueError) as error:
         return f"The task assistant request failed ({type(error).__name__})."
 
-    return (
-        response.choices[0].message.content or "The task assistant returned no answer."
-    )
+    choice = response.choices[0]
+    if choice.finish_reason != "stop":
+        return (
+            "The task assistant returned an incomplete answer "
+            f"({choice.finish_reason})."
+        )
+
+    return choice.message.content or ""

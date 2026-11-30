@@ -9,7 +9,9 @@ import secrets
 from pathlib import Path
 from typing import cast
 
-ACCOUNT_FILE = Path("data/users/accounts.json")
+from .configuration import data_directory
+
+ACCOUNT_FILE = data_directory() / "users" / "accounts.json"
 
 
 def account_file() -> Path:

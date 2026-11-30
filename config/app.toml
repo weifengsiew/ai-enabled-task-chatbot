@@ -1,0 +1,21 @@
+[storage]
+data_directory = "data"
+
+[llm]
+prompt_files = [
+    "prompts/task_assistant/v1/01_role.txt",
+    "prompts/task_assistant/v1/02_context_rules.txt",
+    "prompts/task_assistant/v1/03_command_rules.txt",
+    "prompts/task_assistant/v1/04_response_style.txt",
+]
+history_message_limit = 8
+
+[authentication]
+username_min_length = 3
+username_max_length = 32
+password_min_length = 8
+
+[ui]
+cat_asset_directory = "assets/cats"
+theme_file = "config/theme.css"
+shutdown_delay_seconds = 0.5

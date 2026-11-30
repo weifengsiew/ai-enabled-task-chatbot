@@ -9,10 +9,11 @@ from hashlib import sha256
 from pathlib import Path
 from typing import Any, cast
 
+from .configuration import data_directory
 from .task import DeadlineTask, EventTask, RecurringTask, Task, TodoTask
 
-DATA_FILE = Path("data/tasks.json")
-USER_DATA_DIRECTORY = Path("data/users")
+DATA_FILE = data_directory() / "tasks.json"
+USER_DATA_DIRECTORY = data_directory() / "users"
 
 
 def user_data_file(username: str) -> Path:
