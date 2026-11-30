@@ -28,6 +28,7 @@ PROMPT_FILES = tuple(
     _project_path(path) for path in cast(list[str], _CONFIG["llm"]["prompt_files"])
 )
 LLM_HISTORY_MESSAGE_LIMIT = cast(int, _CONFIG["llm"]["history_message_limit"])
+LLM_TOOL_ROUND_LIMIT = cast(int, _CONFIG["llm"]["tool_round_limit"])
 
 USERNAME_MIN_LENGTH = cast(int, _CONFIG["authentication"]["username_min_length"])
 USERNAME_MAX_LENGTH = cast(int, _CONFIG["authentication"]["username_max_length"])

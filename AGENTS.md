@@ -3,6 +3,7 @@
 - **Discuss before code changes:** suggest and discuss code changes first. Documentation-only changes may be made directly when they are clearly within the user's request. Reading files and discussing proposals do not require approval.
 - **Simple changes:** implement the minimal change that meets the agreed requirements. Add complexity iteration by iteration as needs become clear.
 - **Incremental changes:** always follow [docs/guides/implement-test-iterate.md](docs/guides/implement-test-iterate.md) for making changes.
+- **Feature traceability:** review [docs/feature-acceptance.md](docs/feature-acceptance.md) before changing behavior. Add or update the relevant user story and acceptance examples, record their pytest coverage, and label partial or missing coverage honestly.
 - **Focused changes:** solve the agreed problem without unrelated refactoring or new dependencies.
 
 ## Definition of done
@@ -13,7 +14,8 @@ Before reporting a feature as complete:
 2. Confirm every command passes.
 3. If a check fails because of pre-existing code, do not claim CI readiness. Either fix it or update
    the CI scope and documentation deliberately.
-4. Report the exact commands and results.
+4. Confirm [docs/feature-acceptance.md](docs/feature-acceptance.md) reflects the delivered behavior and test coverage.
+5. Report the exact commands and results.
 
 ## Coding practices
 

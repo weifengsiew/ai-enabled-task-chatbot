@@ -25,6 +25,7 @@ Watch Meow in action:
 ## User Guide
 
 - [Streamlit User Guide](STREAMLIT_USER_GUIDE.md)
+- [Feature acceptance and test coverage](docs/feature-acceptance.md)
 
 ## Setup and run `meow`
 

@@ -11,6 +11,7 @@ def test_application_configuration_loads_versioned_defaults() -> None:
     """Application settings load from config/app.toml."""
     assert configuration.data_directory() == Path("data")
     assert configuration.LLM_HISTORY_MESSAGE_LIMIT == 8
+    assert configuration.LLM_TOOL_ROUND_LIMIT == 3
     assert configuration.USERNAME_MIN_LENGTH == 3
     assert configuration.USERNAME_MAX_LENGTH == 32
     assert configuration.PASSWORD_MIN_LENGTH == 8
@@ -30,8 +31,8 @@ def test_task_assistant_prompt_components_are_assembled_in_order() -> None:
     prompt = task_assistant.TASK_ASSISTANT_PROMPT
 
     role = prompt.index("You are Meow's task assistant.")
-    context = prompt.index("Use only the task context provided.")
-    commands = prompt.index("If the user wants an action")
+    context = prompt.index("Use list_tasks")
+    commands = prompt.index("Use create_todo")
     style = prompt.index("Keep answers concise.")
 
     assert role < context < commands < style

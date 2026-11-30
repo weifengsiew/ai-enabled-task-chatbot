@@ -68,6 +68,8 @@ before starting Meow:
 export MEOW_LLM_BASE_URL="https://your-llm-endpoint.example.com/v1"
 export MEOW_LLM_API_KEY="your-api-key"
 export MEOW_LLM_MODEL="your-model-name"
+# Required for gpt-6-luna and gpt-5.6-luna tool calling:
+export MEOW_LLM_REASONING_EFFORT="none"
 ```
 
 ### Configure the API key and start Meow with LLM assistance
@@ -87,7 +89,12 @@ name, and API key supplied by your LLM provider or administrator:
 export MEOW_LLM_BASE_URL="https://your-llm-endpoint.example.com/v1"
 export MEOW_LLM_MODEL="your-model-name"
 export MEOW_LLM_API_KEY="your-api-key"
+# Required for gpt-6-luna and gpt-5.6-luna tool calling:
+export MEOW_LLM_REASONING_EFFORT="none"
 ```
+
+Leave `MEOW_LLM_REASONING_EFFORT` unset for providers that do not accept that
+parameter. When it is unset or empty, Meow omits it from model requests.
 
 In Nano, press **Ctrl+O**, press **Enter** to save, then press **Ctrl+X** to
 exit. If this Terminal window was already open before you edited `~/.zshrc`,
@@ -113,7 +120,8 @@ Do not commit `~/.zshrc` or the API key to the repository. If the key is ever
 exposed, rotate it and update the value in `~/.zshrc`.
 
 Keep the API key out of source control. Meow sends the signed-in user's task
-context to the configured endpoint only when **Send** is selected.
+questions and requested tool results to the configured endpoint only while
+handling a chat request.
 
 ## Workspace
 
@@ -130,8 +138,10 @@ removes the displayed conversation without deleting saved tasks.
 In **Chat about task**, ask a natural-language question such as “Which task
 should I do next?” and select **Send**. If the required LLM configuration is
 missing, **Send** is disabled and the missing environment variables are shown.
-The AI assistant is read-only and does not directly modify tasks; use the
-guided task workspaces to create or change tasks.
+The AI assistant can propose a new todo from a natural-language request. Meow
+shows its exact description and optional date, and does not save it unless you
+select **Confirm**. Select **Cancel** to reject it. Other task creation and
+updates remain available through the guided task workspaces.
 
 ## Create tasks
 

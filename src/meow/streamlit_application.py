@@ -23,8 +23,10 @@ from meow.parser import _parse_datetime_parts
 from meow.read_task_commands import TASK_TYPES, Command
 from meow.task import Task
 from meow.task_assistant import (
+    PendingAction,
     ask_task_assistant,
     llm_configuration_error,
+    resolve_pending_action,
 )
 from meow.tasks import Tasks
 from meow.users import authenticate_account, create_account, load_accounts
@@ -116,6 +118,7 @@ def _init_state() -> None:
         "auth_page": "login",
         "workflow": "chat",
         "messages": [],
+        "pending_action": None,
         "selected_task_id": None,
         "search_results": [],
     }
@@ -212,25 +215,57 @@ def _render_chat() -> None:
     if not st.session_state.messages:
         st.info("What should we pounce on first?")
     _render_conversation()
+    pending = st.session_state.pending_action
+    if isinstance(pending, PendingAction):
+        st.warning(pending.confirmation)
+        approve_column, decline_column = st.columns(2)
+        approved = approve_column.button(
+            "Confirm", type="primary", key="approve_task_action"
+        )
+        declined = decline_column.button("Cancel", key="decline_task_action")
+        if approved or declined:
+            st.session_state.pending_action = None
+            with st.spinner("Asking Meow AI..."):
+                outcome = resolve_pending_action(
+                    st.session_state.username,
+                    pending,
+                    approved,
+                )
+            if isinstance(outcome, PendingAction):
+                st.session_state.pending_action = outcome
+            else:
+                st.session_state.messages.append(("assistant", outcome))
+            st.rerun()
+
     configuration_error = llm_configuration_error()
     with st.form("chat_form", clear_on_submit=True):
         question = st.text_input("Chat with Meow")
         send = st.form_submit_button(
-            "Send", type="primary", disabled=configuration_error is not None
+            "Send",
+            type="primary",
+            disabled=(
+                configuration_error is not None
+                or isinstance(st.session_state.pending_action, PendingAction)
+            ),
         )
     if configuration_error is not None:
         st.error(configuration_error)
     if send and question.strip():
         with st.spinner("Asking Meow AI..."):
-            response = ask_task_assistant(
+            outcome = ask_task_assistant(
                 st.session_state.username,
                 question,
                 st.session_state.messages,
             )
-        _append_exchange(question, response)
+        if isinstance(outcome, PendingAction):
+            st.session_state.messages.append(("user", question))
+            st.session_state.pending_action = outcome
+        else:
+            _append_exchange(question, outcome)
         st.rerun()
     if st.button("Clear"):
         st.session_state.messages = []
+        st.session_state.pending_action = None
         st.rerun()
 
 

@@ -9,6 +9,7 @@ prompt_files = [
     "prompts/task_assistant/v1/04_response_style.txt",
 ]
 history_message_limit = 8
+tool_round_limit = 3
 
 [authentication]
 username_min_length = 3
