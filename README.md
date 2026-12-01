@@ -22,14 +22,13 @@ Watch Meow in action:
 
 [![Watch the AI-Enabled Task Chatbot demo](https://img.youtube.com/vi/Bg8MmsV6iBM/hqdefault.jpg)](https://youtu.be/Bg8MmsV6iBM?is=1H__O-CL5IOFH3Sn)
 
-## User Guide
-
-- [Streamlit User Guide](STREAMLIT_USER_GUIDE.md)
-- [Feature acceptance and test coverage](docs/feature-acceptance.md)
-
 ## Setup and run `meow`
 
-Requires Python 3.13 and uv. From the repository root, install dependencies and start the CLI:
+Meow requires Python 3.13 and uv. Meow AI turns on automatically after you
+configure its endpoint, model, and API key; see the
+[LLM setup instructions](STREAMLIT_USER_GUIDE.md#configure-the-api-key-and-start-meow-with-llm-assistance).
+
+From the repository root, install dependencies and start the CLI:
 
 ```bash
 uv sync
@@ -46,13 +45,6 @@ uv run streamlit run src/meow/streamlit_application.py \
 ```
 
 Then open [http://127.0.0.1:7860](http://127.0.0.1:7860) in your browser.
-
-## Configuration
-
-Non-secret settings, theme CSS, and AI prompts live in `config/` and `prompts/`.
-Export secrets and deployment settings before startup; `MEOW_DATA_DIR` overrides
-the configured data directory. Meow AI activates automatically when its endpoint,
-model, and API key are set. See the [LLM setup instructions](STREAMLIT_USER_GUIDE.md#configure-the-api-key-and-start-meow-with-llm-assistance).
 
 ## Project Motivation
 
@@ -294,6 +286,6 @@ command's `execute_command` method reads the task collection; it does not change
 ### 7. Trigger CI and complete the pull request
 
 Add tests for each supported task type, a valid type with no matching tasks, and invalid filter
-input to `tests/test_meow.py`.
+input to `tests/test_command_line_interface.py`.
 
 Then open a pull request on GitHub and wait for the GitHub Actions checks to pass.

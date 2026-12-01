@@ -7,9 +7,12 @@ import re
 from .parser import _parse_number_command
 from .read_task_commands import (
     Command,
+    CommandResult,
+    DeletedTaskResult,
     _format_missing_task_message,
     _get_task_by_number,
 )
+from .task import Task
 from .tasks import Tasks
 
 
@@ -42,8 +45,8 @@ class CommandMark(Command):
         """Return command if user response matches command pattern, else None."""
         return _parse_number_command(cls(0), user_response)
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
+    def execute_command(self, tasks: Tasks) -> Task | str:
+        """Mark and return one task without interface-specific formatting."""
 
         task = _get_task_by_number(tasks, self.task_number)
         if task is None:
@@ -51,9 +54,34 @@ class CommandMark(Command):
 
         task.done = True
         tasks.save()
+        return task
 
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a completed task for the command-line interface."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, Task):
+            raise TypeError("Expected a completed task result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a completed task for the task assistant."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, Task):
+            raise TypeError("Expected a completed task result.")
+        return f"Completed:\n{result}"
+
+    @classmethod
+    def run_as_tool(cls, username: str, task_id: int) -> str:
+        """Run task completion as an authenticated agent tool."""
+        tasks = Tasks(username)
+        position = tasks.position_for_id(task_id)
+        if position is None:
+            return f"ERROR: no task with id {task_id} belongs to this user."
+        command = cls(position)
+        result = command.execute_command(tasks)
+        return command.format_for_agent(result)
 
 
 class CommandUnmark(Command):
@@ -85,8 +113,8 @@ class CommandUnmark(Command):
         """Return command if user response matches command pattern, else None."""
         return _parse_number_command(cls(0), user_response)
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
+    def execute_command(self, tasks: Tasks) -> Task | str:
+        """Unmark and return one task without interface-specific formatting."""
 
         task = _get_task_by_number(tasks, self.task_number)
         if task is None:
@@ -94,9 +122,34 @@ class CommandUnmark(Command):
 
         task.done = False
         tasks.save()
+        return task
 
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format an incomplete task for the command-line interface."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, Task):
+            raise TypeError("Expected an incomplete task result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a reopened task for the task assistant."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, Task):
+            raise TypeError("Expected an incomplete task result.")
+        return f"Reopened:\n{result}"
+
+    @classmethod
+    def run_as_tool(cls, username: str, task_id: int) -> str:
+        """Run task reopening as an authenticated agent tool."""
+        tasks = Tasks(username)
+        position = tasks.position_for_id(task_id)
+        if position is None:
+            return f"ERROR: no task with id {task_id} belongs to this user."
+        command = cls(position)
+        result = command.execute_command(tasks)
+        return command.format_for_agent(result)
 
 
 class CommandNote(Command):
@@ -141,8 +194,8 @@ class CommandNote(Command):
         )
         return parsed_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
+    def execute_command(self, tasks: Tasks) -> Task | str:
+        """Replace and return a task note without interface formatting."""
 
         task = _get_task_by_number(tasks, self.task_number)
         if task is None:
@@ -150,9 +203,30 @@ class CommandNote(Command):
 
         task.note = self.note
         tasks.save()
+        return task
 
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a note replacement for the command-line interface."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, Task):
+            raise TypeError("Expected an updated task result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a note replacement for the task assistant."""
+        return self.format_for_cli(result)
+
+    @classmethod
+    def run_as_tool(cls, username: str, task_id: int, note: str) -> str:
+        """Run note replacement as an authenticated agent tool."""
+        tasks = Tasks(username)
+        position = tasks.position_for_id(task_id)
+        if position is None:
+            return f"ERROR: no task with id {task_id} belongs to this user."
+        command = cls(position, note.strip())
+        result = command.execute_command(tasks)
+        return command.format_for_agent(result)
 
 
 class CommandDelete(Command):
@@ -184,17 +258,42 @@ class CommandDelete(Command):
         """Return command if user response matches command pattern, else None."""
         return _parse_number_command(cls(0), user_response)
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
-
+    def execute_command(self, tasks: Tasks) -> DeletedTaskResult | str:
+        """Delete a task and return its structured result."""
         task = _get_task_by_number(tasks, self.task_number)
         if task is None:
             return _format_missing_task_message(tasks, self.task_number)
 
         deleted_task = tasks.pop(self.task_number - 1)
         tasks.save()
+        return DeletedTaskResult(deleted_task, len(tasks))
 
-        success_message = (
-            f"{self.success_message_prefix}\n{deleted_task}\n{len(tasks)} tasks left."
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a deletion for the command-line interface."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, DeletedTaskResult):
+            raise TypeError("Expected a deleted-task result.")
+        return (
+            f"{self.success_message_prefix}\n{result.task}\n"
+            f"{result.remaining_count} tasks left."
         )
-        return success_message
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a deletion for the task assistant."""
+        if isinstance(result, str):
+            return result
+        if not isinstance(result, DeletedTaskResult):
+            raise TypeError("Expected a deleted-task result.")
+        return f"{self.success_message_prefix}\n{result.task}"
+
+    @classmethod
+    def run_as_tool(cls, username: str, task_id: int) -> str:
+        """Run deletion as an authenticated agent tool."""
+        tasks = Tasks(username)
+        position = tasks.position_for_id(task_id)
+        if position is None:
+            return f"ERROR: no task with id {task_id} belongs to this user."
+        command = cls(position)
+        result = command.execute_command(tasks)
+        return command.format_for_agent(result)

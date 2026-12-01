@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from abc import ABC, abstractmethod
 from collections.abc import Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, time
 
 from .parser import _parse_datetime_parts
@@ -19,10 +20,39 @@ UNMATCHED_COMMAND_MESSAGE = (
 TASK_TYPES = ("todo", "deadline", "event", "recurring")
 
 
+@dataclass(frozen=True)
+class DeletedTaskResult:
+    """Hold one deleted task and the number of remaining tasks."""
+
+    task: Task
+    remaining_count: int
+
+
+type CommandResult = str | Task | tuple[Task, ...] | DeletedTaskResult
+__all__ = [
+    "CommandDeadline",
+    "CommandDelete",
+    "CommandEvent",
+    "CommandFind",
+    "CommandList",
+    "CommandMark",
+    "CommandNote",
+    "CommandRecurring",
+    "CommandToDo",
+    "CommandUnmark",
+    "DeletedTaskResult",
+]
+
+
 def _number_tasks_for_display(tasks: Iterable[object]) -> list[str]:
     """Format tasks with one-based display numbering."""
 
     return [f"{number}. {task}" for number, task in enumerate(tasks, start=1)]
+
+
+def _format_tasks_with_stable_ids(tasks: Iterable[Task]) -> str:
+    """Format tasks with their stable identifiers."""
+    return "\n".join(f"#{task.task_id}: {task}" for task in tasks)
 
 
 def _format_missing_task_message(tasks: Tasks, task_number: int) -> str:
@@ -82,8 +112,14 @@ class Command(ABC):
         return UNMATCHED_COMMAND_MESSAGE
 
     @abstractmethod
-    def execute_command(self, tasks: Tasks) -> str:
+    def execute_command(self, tasks: Tasks) -> CommandResult:
         """Execute the command."""
+
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format one command result for the command-line interface."""
+        if isinstance(result, str):
+            return result
+        raise TypeError("Command result requires CLI formatting.")
 
 
 class CommandBye(Command):
@@ -152,16 +188,35 @@ class CommandList(Command):
         matched_command = command if matched_pattern else None
         return matched_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
+    def execute_command(self, tasks: Tasks) -> tuple[Task, ...]:
+        """Return all tasks without interface-specific formatting."""
+        return tuple(tasks)
 
-        numbered_tasks = _number_tasks_for_display(tasks)
-        incomplete_count = sum(1 for task in tasks if not task.done)
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a task-list result for the command-line interface."""
+        if not isinstance(result, tuple):
+            raise TypeError("Expected a task-list result.")
+        numbered_tasks = _number_tasks_for_display(result)
+        incomplete_count = sum(1 for task in result if not task.done)
         numbered_tasks.append(
             self.task_count_summary_message.format(count=incomplete_count)
         )
-        task_list_message = "\n".join(numbered_tasks)
-        return task_list_message
+        return "\n".join(numbered_tasks)
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a task-list result for the task assistant."""
+        if not isinstance(result, tuple):
+            raise TypeError("Expected a task-list result.")
+        if not result:
+            return "The user has no saved tasks."
+        return _format_tasks_with_stable_ids(result)
+
+    @classmethod
+    def run_as_tool(cls, username: str) -> str:
+        """Run the list operation as an authenticated agent tool."""
+        command = cls()
+        result = command.execute_command(Tasks(username))
+        return command.format_for_agent(result)
 
 
 class CommandDue(Command):
@@ -302,17 +357,35 @@ class CommandFind(Command):
         parsed_command = cls(matched_command_pattern.group(1).strip())
         return parsed_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
-
+    def execute_command(self, tasks: Tasks) -> tuple[Task, ...]:
+        """Return description matches without interface-specific formatting."""
         search_text = self.query.casefold()
-        matches = [task for task in tasks if search_text in task.description.casefold()]
-        if not matches:
-            return self.no_matching_tasks_message.format(query=self.query)
+        return tuple(
+            task for task in tasks if search_text in task.description.casefold()
+        )
 
-        numbered_tasks = _number_tasks_for_display(matches)
-        numbered_tasks_message = "\n".join(numbered_tasks)
-        return numbered_tasks_message
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a task-search result for the command-line interface."""
+        if not isinstance(result, tuple):
+            raise TypeError("Expected a task-search result.")
+        if not result:
+            return self.no_matching_tasks_message.format(query=self.query)
+        return "\n".join(_number_tasks_for_display(result))
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a task-search result for the task assistant."""
+        if not isinstance(result, tuple):
+            raise TypeError("Expected a task-search result.")
+        if not result:
+            return self.no_matching_tasks_message.format(query=self.query)
+        return _format_tasks_with_stable_ids(result)
+
+    @classmethod
+    def run_as_tool(cls, username: str, query: str) -> str:
+        """Run the find operation as an authenticated agent tool."""
+        command = cls(query)
+        result = command.execute_command(Tasks(username))
+        return command.format_for_agent(result)
 
 
 class CommandFilter(Command):

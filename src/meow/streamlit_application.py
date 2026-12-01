@@ -88,7 +88,8 @@ def _run_command(username: str, command_text: str) -> str:
         return command
     if command is None:
         return ""
-    return command.execute_command(Tasks(username))
+    result = command.execute_command(Tasks(username))
+    return command.format_for_cli(result)
 
 
 def _append_exchange(command_text: str, response: str) -> None:
@@ -217,7 +218,10 @@ def _render_chat() -> None:
     _render_conversation()
     pending = st.session_state.pending_action
     if isinstance(pending, PendingAction):
-        st.warning(pending.confirmation)
+        if pending.destructive:
+            st.error(pending.confirmation)
+        else:
+            st.warning(pending.confirmation)
         approve_column, decline_column = st.columns(2)
         approved = approve_column.button(
             "Confirm", type="primary", key="approve_task_action"
@@ -231,6 +235,10 @@ def _render_chat() -> None:
                     pending,
                     approved,
                 )
+            if approved and pending.destructive:
+                st.session_state.search_results = []
+                st.session_state.selected_task_id = None
+                st.session_state.clear_search_selection = True
             if isinstance(outcome, PendingAction):
                 st.session_state.pending_action = outcome
             else:

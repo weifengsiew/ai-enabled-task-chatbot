@@ -174,6 +174,21 @@ class Tasks:
             )
         self._items.append(task)
 
+    def get_by_id(self, task_id: int | None) -> Task | None:
+        """Return the task with one stable ID, if present."""
+        return next((task for task in self._items if task.task_id == task_id), None)
+
+    def position_for_id(self, task_id: int | None) -> int | None:
+        """Return the one-based CLI position for one stable ID, if present."""
+        return next(
+            (
+                position
+                for position, task in enumerate(self._items, start=1)
+                if task.task_id == task_id
+            ),
+            None,
+        )
+
     def __iter__(self) -> Iterator[Task]:
         """Iterate over the tasks in the task list."""
         return iter(self._items)

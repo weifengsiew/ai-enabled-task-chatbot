@@ -1,12 +1,27 @@
-"""Meow command-session tests using monkeypatch and capsys directly."""
+"""Command-line session tests using monkeypatch and capsys directly."""
 
 import builtins
 import json
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 
 from meow.command_line_interface import chat
+from meow.read_task_commands import (
+    CommandDeadline,
+    CommandDelete,
+    CommandEvent,
+    CommandFind,
+    CommandList,
+    CommandMark,
+    CommandNote,
+    CommandRecurring,
+    CommandToDo,
+    CommandUnmark,
+)
+from meow.task import DeadlineTask, EventTask, RecurringTask, TodoTask
+from meow.tasks import Tasks
 
 
 @pytest.fixture(autouse=True)
@@ -82,6 +97,212 @@ def test_adding_and_listing(
     ]
 
     assert_session(monkeypatch, capsys, steps)
+
+
+def test_list_command_executes_before_cli_formatting() -> None:
+    """Listing returns tasks once and formats that result for the CLI."""
+    tasks = Tasks()
+    task = TodoTask("read paper")
+    tasks.append(task)
+    command = CommandList()
+
+    result = command.execute_command(tasks)
+
+    assert result == (task,)
+    assert command.format_for_cli(result) == (
+        "1. [T][ ]read paper\nThat's 1 on your plate."
+    )
+    assert command.format_for_agent(result) == "#1: [T][ ]read paper"
+
+    empty_result = command.execute_command(Tasks("empty-user"))
+    assert command.format_for_agent(empty_result) == "The user has no saved tasks."
+
+
+def test_find_command_executes_before_interface_formatting() -> None:
+    """Finding returns matches once and formats them for each interface."""
+    tasks = Tasks()
+    matching = TodoTask("Submit Paper")
+    tasks.append(matching)
+    tasks.append(TodoTask("buy groceries", note="paper receipt"))
+    command = CommandFind("paper")
+
+    result = command.execute_command(tasks)
+
+    assert result == (matching,)
+    assert command.format_for_cli(result) == "1. [T][ ]Submit Paper"
+    assert command.format_for_agent(result) == "#1: [T][ ]Submit Paper"
+
+    no_matches = CommandFind("missing")
+    empty_result = no_matches.execute_command(tasks)
+    expected = 'No tasks found matching "missing".'
+    assert no_matches.format_for_cli(empty_result) == expected
+    assert no_matches.format_for_agent(empty_result) == expected
+
+
+def test_todo_command_executes_before_interface_formatting() -> None:
+    """Todo creation returns one persisted task for interface formatting."""
+    command = CommandToDo("submit report", date(2026, 10, 10))
+    tasks = Tasks()
+
+    result = command.execute_command(tasks)
+
+    assert isinstance(result, TodoTask)
+    assert result is next(iter(tasks))
+    assert result.due_date == date(2026, 10, 10)
+    loaded = next(iter(Tasks()))
+    assert isinstance(loaded, TodoTask)
+    assert loaded.due_date == result.due_date
+    expected = "Added:\n[T][ ]submit report (on: Oct 10 2026)"
+    assert command.format_for_cli(result) == expected
+    assert command.format_for_agent(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected_type"),
+    [
+        (
+            CommandDeadline("submit report", datetime(2026, 12, 5, 17, 0, tzinfo=UTC)),
+            DeadlineTask,
+        ),
+        (
+            CommandEvent(
+                "team meeting",
+                datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
+                datetime(2026, 12, 8, 10, 0, tzinfo=UTC),
+            ),
+            EventTask,
+        ),
+        (CommandRecurring("water plants", "Wednesday at 21:00"), RecurringTask),
+    ],
+)
+def test_scheduled_commands_execute_before_interface_formatting(
+    command: CommandDeadline | CommandEvent | CommandRecurring,
+    expected_type: type[DeadlineTask | EventTask | RecurringTask],
+) -> None:
+    """Scheduled creation returns one persisted task for both formatters."""
+    tasks = Tasks()
+
+    result = command.execute_command(tasks)
+
+    assert isinstance(result, expected_type)
+    assert result is next(iter(tasks))
+    assert len(Tasks()) == 1
+    assert command.format_for_cli(result) == f"Added:\n{result}"
+    assert command.format_for_agent(result) == f"Added:\n{result}"
+
+
+def test_tasks_resolve_stable_ids_to_cli_positions() -> None:
+    """Stable task IDs resolve to their tasks and one-based CLI positions."""
+    tasks = Tasks()
+    first = TodoTask("first")
+    second = TodoTask("second")
+    tasks.append(first)
+    tasks.append(second)
+
+    assert tasks.get_by_id(second.task_id) is second
+    assert tasks.position_for_id(second.task_id) == 2
+    assert tasks.get_by_id(99) is None
+    assert tasks.position_for_id(99) is None
+
+
+def test_note_command_executes_before_interface_formatting() -> None:
+    """Note replacement returns one persisted task for both formatters."""
+    tasks = Tasks()
+    task = TodoTask("submit report", note="old note")
+    tasks.append(task)
+    command = CommandNote(1, "new note")
+
+    result = command.execute_command(tasks)
+
+    assert result is task
+    assert task.note == "new note"
+    assert next(iter(Tasks())).note == "new note"
+    expected = "Noted:\n[T][ ]submit report\nNote: new note"
+    assert command.format_for_cli(result) == expected
+    assert command.format_for_agent(result) == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "initially_done", "expected_done", "cli_prefix", "agent_prefix"),
+    [
+        (CommandMark(1), False, True, "Done:", "Completed:"),
+        (CommandUnmark(1), True, False, "Not done:", "Reopened:"),
+    ],
+)
+def test_completion_commands_execute_before_interface_formatting(
+    command: CommandMark | CommandUnmark,
+    initially_done: bool,
+    expected_done: bool,
+    cli_prefix: str,
+    agent_prefix: str,
+) -> None:
+    """Marking returns one persisted task for CLI and agent formatting."""
+    tasks = Tasks()
+    task = TodoTask("submit report", done=initially_done)
+    tasks.append(task)
+
+    result = command.execute_command(tasks)
+
+    assert result is task
+    assert task.done is expected_done
+    assert next(iter(Tasks())).done is expected_done
+    assert command.format_for_cli(result) == f"{cli_prefix}\n{task}"
+    assert command.format_for_agent(result) == f"{agent_prefix}\n{task}"
+
+
+def test_delete_command_executes_before_interface_formatting() -> None:
+    """Deletion returns its task and remaining count for both formatters."""
+    tasks = Tasks()
+    deleted = TodoTask("remove me")
+    remaining = TodoTask("keep me")
+    tasks.append(deleted)
+    tasks.append(remaining)
+    command = CommandDelete(1)
+
+    result = command.execute_command(tasks)
+
+    assert not isinstance(result, str)
+    assert result.task is deleted
+    assert result.remaining_count == 1
+    assert next(iter(Tasks())).description == "keep me"
+    assert command.format_for_cli(result) == (
+        "Deleted:\n[T][ ]remove me\n1 tasks left."
+    )
+    assert command.format_for_agent(result) == "Deleted:\n[T][ ]remove me"
+
+
+def test_todo_date_is_parsed_and_persisted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A todo date survives a later CLI session and remains displayed."""
+    created = run_session(
+        monkeypatch,
+        capsys,
+        "todo submit report /on 2026-10-10",
+        "bye",
+    )
+
+    assert created == "Added:\n[T][ ]submit report (on: Oct 10 2026)\n"
+
+    loaded = run_session(monkeypatch, capsys, "list", "bye")
+
+    assert loaded == (
+        "1. [T][ ]submit report (on: Oct 10 2026)\nThat's 1 on your plate.\n"
+    )
+
+
+def test_deadline_due_alias_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The CLI accepts the supported /due alias for a deadline."""
+    output = run_session(
+        monkeypatch,
+        capsys,
+        "deadline biology assignment /due 2026-01-25",
+        "bye",
+    )
+
+    assert output == "Added:\n[D][ ]biology assignment (by: Jan 25 2026)\n"
 
 
 def test_marking_unmarking_noting_and_deleting(

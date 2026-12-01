@@ -58,25 +58,11 @@ accounts and tasks somewhere other than its configured `data` directory, set:
 export MEOW_DATA_DIR="/path/to/meow-data"
 ```
 
-Meow does not load `.env` files automatically, so export environment variables
-before starting the application.
-
-To enable AI assistance, configure the OpenAI-compatible LiteLLM endpoint
-before starting Meow:
-
-```bash
-export MEOW_LLM_BASE_URL="https://your-llm-endpoint.example.com/v1"
-export MEOW_LLM_API_KEY="your-api-key"
-export MEOW_LLM_MODEL="your-model-name"
-# Required for gpt-6-luna and gpt-5.6-luna tool calling:
-export MEOW_LLM_REASONING_EFFORT="none"
-```
-
 ### Configure the API key and start Meow with LLM assistance
 
-Meow reads the LLM settings from environment variables. On macOS with the
-default Zsh shell, add them to `~/.zshrc` so they remain available in future
-Terminal sessions:
+Meow reads the LLM settings from environment variables and does not load `.env`
+files automatically. On macOS with the default Zsh shell, add them to
+`~/.zshrc` so they remain available in future Terminal sessions:
 
 ```bash
 nano ~/.zshrc
@@ -105,23 +91,16 @@ source ~/.zshrc
 test -n "$MEOW_LLM_API_KEY" && echo "API key is set"
 ```
 
-When you open a new Terminal window, macOS loads `~/.zshrc` automatically.
-Start Meow from the project directory:
+When you open a new Terminal window, macOS loads `~/.zshrc` automatically. Use
+the command in [Start Meow](#start-meow), then open
+[http://127.0.0.1:7860](http://127.0.0.1:7860) and sign in. Meow AI is enabled
+automatically when the LLM configuration is detected. Go to **Chat about
+task**, enter a message under **Chat with Meow**, and select **Send**.
 
-```bash
-uv run streamlit run src/meow/streamlit_application.py --server.port 7860
-```
-
-Open [http://127.0.0.1:7860](http://127.0.0.1:7860) and sign in. Meow AI is
-enabled automatically when the LLM configuration is detected. Go to **Chat
-about task**, enter a message under **Chat with Meow**, and select **Send**.
-
-Do not commit `~/.zshrc` or the API key to the repository. If the key is ever
-exposed, rotate it and update the value in `~/.zshrc`.
-
-Keep the API key out of source control. Meow sends the signed-in user's task
-questions and requested tool results to the configured endpoint only while
-handling a chat request.
+Keep the API key out of source control; do not commit `~/.zshrc`. If the key is
+ever exposed, rotate it and update the value in `~/.zshrc`. Meow sends the
+signed-in user's task questions and requested tool results to the configured
+endpoint only while handling a chat request.
 
 ## Workspace
 
@@ -138,10 +117,18 @@ removes the displayed conversation without deleting saved tasks.
 In **Chat about task**, ask a natural-language question such as “Which task
 should I do next?” and select **Send**. If the required LLM configuration is
 missing, **Send** is disabled and the missing environment variables are shown.
-The AI assistant can propose a new todo from a natural-language request. Meow
-shows its exact description and optional date, and does not save it unless you
-select **Confirm**. Select **Cancel** to reject it. Other task creation and
-updates remain available through the guided task workspaces.
+The AI assistant can propose a new todo, deadline, event, or weekly recurring
+task from a natural-language request. It can also propose replacing the note on
+an existing task, marking a task complete or incomplete, and permanently
+deleting a task. Meow shows the exact change and does not save anything unless
+you select **Confirm**. Select **Cancel** to reject the proposal. A deletion
+proposal uses a stronger warning because it cannot be undone, while retaining
+the same **Confirm** and **Cancel** controls. Event proposals require an end
+later than their start. Recurring-task proposals support one weekday and an
+optional time. Existing-task changes use the stable task ID shown by Meow. Note
+replacement requires a non-empty replacement note; remove a note through
+**Search and update task** instead. Other updates remain available through the
+guided task workspaces.
 
 ## Create tasks
 

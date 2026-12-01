@@ -6,7 +6,7 @@ import re
 from datetime import UTC, date, datetime, time
 
 from .parser import _parse_datetime_parts
-from .read_task_commands import Command
+from .read_task_commands import Command, CommandResult
 from .task import DeadlineTask, EventTask, RecurringTask, TodoTask
 from .tasks import Tasks
 
@@ -62,14 +62,35 @@ class CommandToDo(Command):
         parsed_command = cls(matched_command_pattern.group(1), due_date)
         return parsed_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
-
+    def execute_command(self, tasks: Tasks) -> TodoTask:
+        """Create and return one todo without interface-specific formatting."""
         task = TodoTask(self.task_description, self.due_date)
         tasks.append(task)
         tasks.save()
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+        return task
+
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a created todo for the command-line interface."""
+        if not isinstance(result, TodoTask):
+            raise TypeError("Expected a created todo result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a created todo for the task assistant."""
+        return self.format_for_cli(result)
+
+    @classmethod
+    def run_as_tool(
+        cls,
+        username: str,
+        description: str,
+        due_date: str | None = None,
+    ) -> str:
+        """Run todo creation as an authenticated agent tool."""
+        parsed_date = date.fromisoformat(due_date) if due_date is not None else None
+        command = cls(description.strip(), parsed_date)
+        result = command.execute_command(Tasks(username))
+        return command.format_for_agent(result)
 
 
 class CommandDeadline(Command):
@@ -125,14 +146,40 @@ class CommandDeadline(Command):
         parsed_command = cls(matched_command_pattern.group(1), due_datetime)
         return parsed_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
-
+    def execute_command(self, tasks: Tasks) -> DeadlineTask:
+        """Create and return one deadline without interface formatting."""
         task = DeadlineTask(self.task_description, self.due_datetime)
         tasks.append(task)
         tasks.save()
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+        return task
+
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a created deadline for the command-line interface."""
+        if not isinstance(result, DeadlineTask):
+            raise TypeError("Expected a created deadline result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a created deadline for the task assistant."""
+        return self.format_for_cli(result)
+
+    @classmethod
+    def run_as_tool(
+        cls,
+        username: str,
+        description: str,
+        due_date: str,
+        due_time: str | None = None,
+    ) -> str:
+        """Run deadline creation as an authenticated agent tool."""
+        parsed_date = date.fromisoformat(due_date)
+        parsed_time = time.fromisoformat(due_time) if due_time is not None else time.min
+        command = cls(
+            description.strip(),
+            datetime.combine(parsed_date, parsed_time, tzinfo=UTC),
+        )
+        result = command.execute_command(Tasks(username))
+        return command.format_for_agent(result)
 
 
 class CommandEvent(Command):
@@ -201,14 +248,39 @@ class CommandEvent(Command):
         )
         return parsed_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
-
+    def execute_command(self, tasks: Tasks) -> EventTask:
+        """Create and return one event without interface-specific formatting."""
         task = EventTask(self.task_description, self.start_datetime, self.end_datetime)
         tasks.append(task)
         tasks.save()
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+        return task
+
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a created event for the command-line interface."""
+        if not isinstance(result, EventTask):
+            raise TypeError("Expected a created event result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a created event for the task assistant."""
+        return self.format_for_cli(result)
+
+    @classmethod
+    def run_as_tool(
+        cls,
+        username: str,
+        description: str,
+        start_at: str,
+        end_at: str,
+    ) -> str:
+        """Run event creation as an authenticated agent tool."""
+        command = cls(
+            description.strip(),
+            datetime.fromisoformat(start_at).replace(tzinfo=UTC),
+            datetime.fromisoformat(end_at).replace(tzinfo=UTC),
+        )
+        result = command.execute_command(Tasks(username))
+        return command.format_for_agent(result)
 
 
 class CommandRecurring(Command):
@@ -255,11 +327,33 @@ class CommandRecurring(Command):
         )
         return parsed_command
 
-    def execute_command(self, tasks: Tasks) -> str:
-        """Execute the command."""
-
+    def execute_command(self, tasks: Tasks) -> RecurringTask:
+        """Create and return one recurring task without interface formatting."""
         task = RecurringTask(self.task_description, self.recurrence_rule)
         tasks.append(task)
         tasks.save()
-        success_message = f"{self.success_message_prefix}\n{task}"
-        return success_message
+        return task
+
+    def format_for_cli(self, result: CommandResult) -> str:
+        """Format a created recurring task for the command-line interface."""
+        if not isinstance(result, RecurringTask):
+            raise TypeError("Expected a created recurring-task result.")
+        return f"{self.success_message_prefix}\n{result}"
+
+    def format_for_agent(self, result: CommandResult) -> str:
+        """Format a created recurring task for the task assistant."""
+        return self.format_for_cli(result)
+
+    @classmethod
+    def run_as_tool(
+        cls,
+        username: str,
+        description: str,
+        weekday: str,
+        time: str | None = None,
+    ) -> str:
+        """Run recurring-task creation as an authenticated agent tool."""
+        recurrence_rule = f"{weekday} at {time}" if time is not None else weekday
+        command = cls(description.strip(), recurrence_rule)
+        result = command.execute_command(Tasks(username))
+        return command.format_for_agent(result)

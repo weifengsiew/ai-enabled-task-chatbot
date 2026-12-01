@@ -35,7 +35,8 @@ def chat() -> None:
         if isinstance(matched_command, CommandBye):
             return
 
-        print(matched_command.execute_command(tasks))
+        result = matched_command.execute_command(tasks)
+        print(matched_command.format_for_cli(result))
 
 
 def farewell() -> None:

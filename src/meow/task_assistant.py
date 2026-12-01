@@ -6,7 +6,8 @@ import os
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
+from datetime import time as datetime_time
 from typing import Any, Literal, cast
 
 from openai import OpenAI, OpenAIError
@@ -15,7 +16,18 @@ from meow.configuration import LLM_HISTORY_MESSAGE_LIMIT, PROMPT_FILES
 from meow.configuration import (
     LLM_TOOL_ROUND_LIMIT as CONFIGURED_LLM_TOOL_ROUND_LIMIT,
 )
-from meow.task import Task, TodoTask
+from meow.read_task_commands import (
+    CommandDeadline,
+    CommandDelete,
+    CommandEvent,
+    CommandFind,
+    CommandList,
+    CommandMark,
+    CommandNote,
+    CommandRecurring,
+    CommandToDo,
+    CommandUnmark,
+)
 from meow.tasks import Tasks
 
 LLM_BASE_URL_VARIABLE = "MEOW_LLM_BASE_URL"
@@ -24,6 +36,15 @@ LLM_MODEL_VARIABLE = "MEOW_LLM_MODEL"
 LLM_REASONING_EFFORT_VARIABLE = "MEOW_LLM_REASONING_EFFORT"
 LLM_TOOL_ROUND_LIMIT = CONFIGURED_LLM_TOOL_ROUND_LIMIT
 MAX_TOOL_RESULT_CHARACTERS = 4000
+WEEKDAYS = (
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+)
 LOGGER = logging.getLogger(__name__)
 TASK_ASSISTANT_PROMPT = "\n\n".join(
     path.read_text(encoding="utf-8").strip() for path in PROMPT_FILES
@@ -63,40 +84,8 @@ class PendingAction:
     messages: list[dict[str, Any]]
     next_tool_round: int
     confirmation: str
+    destructive: bool = False
     handled: bool = False
-
-
-def _format_tasks(tasks: Sequence[Task]) -> str:
-    """Return task records with their stable identifiers."""
-    if not tasks:
-        return "The user has no saved tasks."
-    return "\n".join(f"#{task.task_id}: {task}" for task in tasks)
-
-
-def _list_tasks(username: str) -> str:
-    """Return all tasks belonging to one authenticated user."""
-    return _format_tasks(list(Tasks(username)))
-
-
-def _find_tasks(username: str, query: str) -> str:
-    """Return the user's tasks whose descriptions contain the query."""
-    search_text = query.casefold()
-    matches = [
-        task for task in Tasks(username) if search_text in task.description.casefold()
-    ]
-    if not matches:
-        return f'No tasks found matching "{query}".'
-    return _format_tasks(matches)
-
-
-def _create_todo(username: str, description: str, due_date: str | None = None) -> str:
-    """Create one todo for the authenticated user after approval."""
-    parsed_date = date.fromisoformat(due_date) if due_date is not None else None
-    task = TodoTask(description.strip(), parsed_date)
-    tasks = Tasks(username)
-    tasks.append(task)
-    tasks.save()
-    return f"Added:\n{task}"
 
 
 TOOLS = (
@@ -113,7 +102,7 @@ TOOLS = (
             "required": [],
             "additionalProperties": False,
         },
-        function=_list_tasks,
+        function=CommandList.run_as_tool,
         permission="read",
     ),
     Tool(
@@ -137,7 +126,7 @@ TOOLS = (
             "required": ["query"],
             "additionalProperties": False,
         },
-        function=_find_tasks,
+        function=CommandFind.run_as_tool,
         permission="read",
     ),
     Tool(
@@ -170,7 +159,220 @@ TOOLS = (
             "required": ["description"],
             "additionalProperties": False,
         },
-        function=_create_todo,
+        function=CommandToDo.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="create_deadline",
+        description=(
+            "Create a deadline for the authenticated user. Use only when the user "
+            "clearly asks to add a task due on a date, optionally at a time. Never "
+            "use it merely to discuss an existing deadline. This changes saved tasks "
+            "and requires approval of the exact description, date, and optional time."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "pattern": r"^.*\S.*$",
+                    "description": "What must be completed by the deadline.",
+                },
+                "due_date": {
+                    "type": "string",
+                    "pattern": r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+                    "format": "date",
+                    "description": "Required deadline date as YYYY-MM-DD.",
+                },
+                "due_time": {
+                    "type": "string",
+                    "pattern": r"^[0-9]{2}:[0-9]{2}$",
+                    "format": "time",
+                    "description": (
+                        "Optional deadline time as HH:MM using a 24-hour clock."
+                    ),
+                },
+            },
+            "required": ["description", "due_date"],
+            "additionalProperties": False,
+        },
+        function=CommandDeadline.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="create_event",
+        description=(
+            "Create an event for the authenticated user. Use only when the user "
+            "clearly asks to schedule something with a start and end. Never use it "
+            "merely to discuss an existing event. The end must be later than the "
+            "start. This changes saved tasks and requires approval of all details."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "pattern": r"^.*\S.*$",
+                    "description": "What the event is for.",
+                },
+                "start_at": {
+                    "type": "string",
+                    "pattern": (r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"),
+                    "format": "local-date-time",
+                    "description": "Event start as YYYY-MM-DDTHH:MM.",
+                },
+                "end_at": {
+                    "type": "string",
+                    "pattern": (r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$"),
+                    "format": "local-date-time",
+                    "description": "Event end as YYYY-MM-DDTHH:MM.",
+                },
+            },
+            "required": ["description", "start_at", "end_at"],
+            "additionalProperties": False,
+        },
+        function=CommandEvent.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="create_recurring_task",
+        description=(
+            "Create a weekly recurring task for the authenticated user. Use only "
+            "when the user clearly asks for a task that repeats on one weekday, "
+            "optionally at a time. Monthly, daily, and other recurrence patterns are "
+            "not supported. This changes saved tasks and requires user approval."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "pattern": r"^.*\S.*$",
+                    "description": "What needs to be done each week.",
+                },
+                "weekday": {
+                    "type": "string",
+                    "enum": list(WEEKDAYS),
+                    "description": "The weekday on which the task repeats.",
+                },
+                "time": {
+                    "type": "string",
+                    "pattern": r"^[0-9]{2}:[0-9]{2}$",
+                    "format": "time",
+                    "description": (
+                        "Optional recurrence time as HH:MM using a 24-hour clock."
+                    ),
+                },
+            },
+            "required": ["description", "weekday"],
+            "additionalProperties": False,
+        },
+        function=CommandRecurring.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="replace_task_note",
+        description=(
+            "Replace the note on one existing task belonging to the authenticated "
+            "user. Use find_tasks first when the stable task id is unknown. Use only "
+            "when the user clearly asks to change a note, never to change other task "
+            "fields. This changes saved tasks and requires user approval."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Stable positive task id returned by a read tool.",
+                },
+                "note": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1000,
+                    "pattern": r"^.*\S.*$",
+                    "description": "The complete replacement note.",
+                },
+            },
+            "required": ["task_id", "note"],
+            "additionalProperties": False,
+        },
+        function=CommandNote.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="mark_task",
+        description=(
+            "Mark one existing task belonging to the authenticated user as complete. "
+            "Use find_tasks first when the stable task id is unknown. Use only when "
+            "the user clearly asks to complete a task. This changes saved tasks and "
+            "requires user approval."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Stable positive task id returned by a read tool.",
+                }
+            },
+            "required": ["task_id"],
+            "additionalProperties": False,
+        },
+        function=CommandMark.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="unmark_task",
+        description=(
+            "Mark one completed task belonging to the authenticated user as "
+            "incomplete. Use find_tasks first when the stable task id is unknown. "
+            "Use only when the user clearly asks to reopen a task. This changes "
+            "saved tasks and requires user approval."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Stable positive task id returned by a read tool.",
+                }
+            },
+            "required": ["task_id"],
+            "additionalProperties": False,
+        },
+        function=CommandUnmark.run_as_tool,
+        permission="write",
+    ),
+    Tool(
+        name="delete_task",
+        description=(
+            "Permanently delete one existing task belonging to the authenticated "
+            "user. Use find_tasks first when the stable task id is unknown. Use only "
+            "when the user explicitly asks to delete a task. This cannot be undone "
+            "and requires user approval."
+        ),
+        parameters={
+            "type": "object",
+            "properties": {
+                "task_id": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Stable positive task id returned by a read tool.",
+                }
+            },
+            "required": ["task_id"],
+            "additionalProperties": False,
+        },
+        function=CommandDelete.run_as_tool,
         permission="write",
     ),
 )
@@ -194,7 +396,13 @@ def _build_messages(
 ) -> list[dict[str, Any]]:
     """Build the role-tagged messages for a task-assistant request."""
     return [
-        {"role": "system", "content": TASK_ASSISTANT_PROMPT},
+        {
+            "role": "system",
+            "content": (
+                f"{TASK_ASSISTANT_PROMPT}\n\nToday is "
+                f"{datetime.now(UTC).astimezone().date().isoformat()}."
+            ),
+        },
         *(
             {"role": role, "content": content}
             for role, content in conversation[-LLM_HISTORY_MESSAGE_LIMIT:]
@@ -219,7 +427,21 @@ def _validate_arguments(tool: Tool, arguments: dict[str, object]) -> str | None:
         specification = properties[name]
         if specification.get("type") == "string" and not isinstance(value, str):
             return f"{name} must be a string"
+        if specification.get("type") == "integer" and type(value) is not int:
+            return f"{name} must be an integer"
+        if specification.get("type") == "boolean" and type(value) is not bool:
+            return f"{name} must be a boolean"
+        if type(value) is int:
+            minimum = specification.get("minimum")
+            maximum = specification.get("maximum")
+            if isinstance(minimum, int) and value < minimum:
+                return f"{name} must be at least {minimum}"
+            if isinstance(maximum, int) and value > maximum:
+                return f"{name} must be at most {maximum}"
         if isinstance(value, str):
+            allowed = specification.get("enum")
+            if isinstance(allowed, list) and value not in allowed:
+                return f"{name} must be one of: {', '.join(allowed)}"
             minimum = specification.get("minLength")
             maximum = specification.get("maxLength")
             if isinstance(minimum, int) and len(value) < minimum:
@@ -234,6 +456,43 @@ def _validate_arguments(tool: Tool, arguments: dict[str, object]) -> str | None:
                     date.fromisoformat(value)
                 except ValueError:
                     return f"{name} must be a valid date"
+            elif specification.get("format") == "time":
+                try:
+                    datetime_time.fromisoformat(value)
+                except ValueError:
+                    return f"{name} must be a valid time"
+            elif specification.get("format") == "local-date-time":
+                try:
+                    datetime.fromisoformat(value)
+                except ValueError:
+                    return f"{name} must be a valid local date and time"
+
+    if tool.name == "create_event":
+        start_at = datetime.fromisoformat(cast(str, arguments["start_at"]))
+        end_at = datetime.fromisoformat(cast(str, arguments["end_at"]))
+        if end_at <= start_at:
+            return "end_at must be later than start_at"
+    return None
+
+
+def _validate_tool_context(
+    tool: Tool, arguments: dict[str, object], username: str
+) -> str | None:
+    """Return an authenticated task-context error, or None when valid."""
+    if tool.name in {
+        "replace_task_note",
+        "mark_task",
+        "unmark_task",
+        "delete_task",
+    }:
+        task_id = cast(int, arguments["task_id"])
+        task = Tasks(username).get_by_id(task_id)
+        if task is None:
+            return f"ERROR: no task with id {task_id} belongs to this user."
+        if tool.name == "mark_task" and task.done:
+            return "ERROR: task is already complete."
+        if tool.name == "unmark_task" and not task.done:
+            return "ERROR: task is already incomplete."
     return None
 
 
@@ -276,6 +535,8 @@ def _execute_tool(
         return error
     if tool is None or typed_arguments is None:
         return "ERROR: the tool call could not be prepared."
+    if context_error := _validate_tool_context(tool, typed_arguments, username):
+        return context_error
     if tool.permission == "write" and not allow_write:
         return "DENIED: this write tool requires explicit user approval."
 
@@ -292,13 +553,50 @@ def _execute_tool(
     return result
 
 
-def _confirmation(tool: Tool, arguments: dict[str, object]) -> str:
+def _confirmation(tool: Tool, arguments: dict[str, object], username: str) -> str:
     """Return the confirmation question for a validated write tool."""
     if tool.name == "create_todo":
         description = cast(str, arguments["description"]).strip()
         due_date = arguments.get("due_date")
         date_text = f" for {due_date}" if due_date is not None else ""
         return f'Create todo "{description}"{date_text}?'
+    if tool.name == "create_deadline":
+        description = cast(str, arguments["description"]).strip()
+        due_date = cast(str, arguments["due_date"])
+        due_time = arguments.get("due_time")
+        time_text = f" at {due_time}" if due_time is not None else ""
+        return f'Create deadline "{description}" due {due_date}{time_text}?'
+    if tool.name == "create_event":
+        description = cast(str, arguments["description"]).strip()
+        start_at = cast(str, arguments["start_at"]).replace("T", " ")
+        end_at = cast(str, arguments["end_at"]).replace("T", " ")
+        return f'Create event "{description}" from {start_at} to {end_at}?'
+    if tool.name == "create_recurring_task":
+        description = cast(str, arguments["description"]).strip()
+        weekday = cast(str, arguments["weekday"])
+        recurrence_time = arguments.get("time")
+        time_text = f" at {recurrence_time}" if recurrence_time is not None else ""
+        return f'Create recurring task "{description}" every {weekday}{time_text}?'
+    if tool.name == "replace_task_note":
+        task_id = cast(int, arguments["task_id"])
+        task = Tasks(username).get_by_id(task_id)
+        description = task.description if task is not None else "unavailable task"
+        note = cast(str, arguments["note"]).strip()
+        return f'Replace the note on task #{task_id} "{description}" with "{note}"?'
+    if tool.name in {"mark_task", "unmark_task"}:
+        task_id = cast(int, arguments["task_id"])
+        task = Tasks(username).get_by_id(task_id)
+        description = task.description if task is not None else "unavailable task"
+        state = "complete" if tool.name == "mark_task" else "incomplete"
+        return f'Mark task #{task_id} "{description}" as {state}?'
+    if tool.name == "delete_task":
+        task_id = cast(int, arguments["task_id"])
+        task = Tasks(username).get_by_id(task_id)
+        description = task.description if task is not None else "unavailable task"
+        return (
+            f'Permanently delete task #{task_id} "{description}"? '
+            "This cannot be undone."
+        )
     return f"Allow {tool.name}?"
 
 
@@ -387,6 +685,15 @@ def _run_agent(
                 and arguments is not None
                 and tool.permission == "write"
             ):
+                if context_error := _validate_tool_context(tool, arguments, username):
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": call.id,
+                            "content": context_error,
+                        }
+                    )
+                    continue
                 return PendingAction(
                     username=username,
                     tool_name=tool.name,
@@ -394,7 +701,8 @@ def _run_agent(
                     tool_call_id=call.id,
                     messages=messages.copy(),
                     next_tool_round=tool_round + 1,
-                    confirmation=_confirmation(tool, arguments),
+                    confirmation=_confirmation(tool, arguments, username),
+                    destructive=tool.name == "delete_task",
                 )
             messages.append(
                 {
