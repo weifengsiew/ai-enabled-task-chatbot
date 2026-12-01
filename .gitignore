@@ -27,4 +27,3 @@ htmlcov/
 .idea/
 
 # Local project guidance and legacy CI configuration
-.gitlab-ci.yml

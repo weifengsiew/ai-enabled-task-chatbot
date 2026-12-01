@@ -1,10 +1,10 @@
-# AI-Enabled Task Chatbot
+# Meow — AI-Enabled Task Chatbot
 
-An AI-enabled conversational task manager for capturing, organizing, and retrieving everyday tasks, including to-dos, 
-deadlines, events, and recurring tasks. It combines explicit task commands with a natural-language interface powered 
-by an LLM, so users can manage tasks without navigating complex command syntax.
+Meow is a conversational task manager for capturing, organizing, and retrieving everyday tasks—including to-dos,
+deadlines, events, and recurring tasks. It combines explicit commands with an LLM-powered natural-language interface,
+so users can manage their tasks without memorizing complex syntax.
 
-## What Meow can do
+## What you can do with Meow
 
 Meow provides a conversational interface for creating, finding, and managing everyday tasks through the Streamlit app.
 
@@ -28,15 +28,14 @@ Meow requires Python 3.13 and uv. Meow AI turns on automatically after you
 configure its endpoint, model, and API key; see the
 [LLM setup instructions](STREAMLIT_USER_GUIDE.md#configure-the-api-key-and-start-meow-with-llm-assistance).
 
-From the repository root, install dependencies and start the CLI:
+From the repository root, install dependencies:
 
 ```bash
 uv sync
 uv run python --version
-uv run meow
 ```
 
-To start the Streamlit app instead, run:
+Then start the Streamlit app:
 
 ```bash
 uv run streamlit run src/meow/streamlit_application.py \
@@ -45,6 +44,12 @@ uv run streamlit run src/meow/streamlit_application.py \
 ```
 
 Then open [http://127.0.0.1:7860](http://127.0.0.1:7860) in your browser.
+
+To use the command-line interface instead, run:
+
+```bash
+uv run meow
+```
 
 ## Project Motivation
 
@@ -56,7 +61,9 @@ This project explores how LLM-powered conversational interfaces can make everyda
 - Modular architecture:
   - Interface modules: `command_line_interface.py` and `streamlit_application.py` handle user interaction.
   - Command modules: `read_task_commands.py`, `add_task_commands.py`, and `modify_task_commands.py` handle task queries, creation, and updates.
-  - Supporting modules: `parser.py` parses dates, times, and task numbers; `task.py` defines task types and their display and serialization; `tasks.py` manages the task list and JSON loading and saving.
+  - Supporting modules: `parser.py` parses dates, times, and task numbers; `task.py` defines task types and their display and serialization; `tasks.py` manages per-user task storage.
+  - AI integration: `task_assistant.py` connects the LLM to validated task tools and requires approval before task changes.
+  - User management: `users.py` creates and authenticates locally stored user accounts.
   - Configuration: `configuration.py` loads non-secret settings from `config/app.toml` and environment overrides.
 - Automated quality checks: GitHub Actions runs tests, ruff linting and formatting, and mypy type hint checking.
 - Reproducible dependencies: `uv.lock` records dependency versions for consistent installs.
@@ -86,12 +93,12 @@ This project explores how LLM-powered conversational interfaces can make everyda
 | Type checking | mypy |
 | Continuous integration | GitHub Actions |
 
-## Commands supported by `meow`
+## Commands supported by the Meow CLI
 
 | Command | Purpose |
 | --- | --- |
-| `todo <description> [/on YYYY-MM-DD]` | Add a dated todo task. |
-| `deadline <description> /by YYYY-MM-DD [HHMM]` | Add a task with a deadline. |
+| `todo <description> [/on YYYY-MM-DD]` | Add a todo, optionally scheduled for a date. |
+| `deadline <description> /by YYYY-MM-DD [HHMM]` | Add a deadline; `/due` is also accepted. |
 | `event <description> /from YYYY-MM-DD HHMM /to YYYY-MM-DD HHMM` | Add an event. |
 | `recurring <description> /every <rule>` | Add a recurring task, such as `Wednesday at 21:00`. |
 | `list` | List all saved tasks. |
@@ -104,7 +111,7 @@ This project explores how LLM-powered conversational interfaces can make everyda
 | `delete <number>` | Delete a task. |
 | `bye` | Exit the interactive session. |
 
-## Example conversation
+## Example conversation in Meow CLI
 
 ```text
 $ uv run meow
@@ -168,8 +175,12 @@ uv run pytest
 src/meow/
 ├── __init__.py
 │   └── Marks `meow` as a Python package.
+├── configuration.py
+│   └── Loads application settings and resolves configured resource paths.
 ├── command_line_interface.py
 │   └── Starts the application, reads user input, and runs the command loop.
+├── streamlit_application.py
+│   └── Provides the authenticated web interface and conversational task workspace.
 ├── read_task_commands.py
 │   └── Defines the command base class, command dispatcher, and read/control commands:
 │       bye, list, due, find, and filter.
@@ -183,15 +194,17 @@ src/meow/
 │   └── Provides shared parsing helpers for dates, times, and task numbers.
 ├── task.py
 │   └── Defines the different kinds of tasks and how they are displayed and saved.
-└── tasks.py
-    └── Manages the saved task list and JSON loading and saving.
+├── tasks.py
+│   └── Manages each user's saved task list and JSON loading and saving.
+├── task_assistant.py
+│   └── Connects the LLM to task tools and handles approval for task changes.
+└── users.py
+    └── Creates and authenticates locally stored user accounts.
 ```
 
-## How to add a new command
+## How to add a new CLI command
 
-Adding a command is intentionally simple, taking just 7 steps:
-
-`src/meow/` is the easiest part of Meow to extend because each command's matching, parsing, and execution logic lives together in one command class.
+Adding a CLI command is intentionally simple, taking just 7 steps:
 
 ### 1. Add a new command class
 
@@ -200,7 +213,7 @@ Create a subclass of `Command` in the appropriate module. For a command that rea
 `src/meow/add_task_commands.py`. For a command that changes an existing task, use
 `src/meow/modify_task_commands.py`.
 
-For example, add `CommandFilter` to `src/meow/read_task_commands.py`:
+The existing `CommandFilter` class illustrates the pattern:
 
 ```python
 class CommandFilter(Command):
@@ -208,15 +221,15 @@ class CommandFilter(Command):
 
 ### 2. Add the command data in `__init__`
 
-Store the command's keyword, usage text, regular-expression pattern, error message, and task type
-in `self.task_type`:
+Store the command's keyword, usage text, regular-expression pattern, messages, and selected task
+type as instance attributes:
 
 ```python
 def __init__(self, task_type: str) -> None:
     self.command_keyword = "filter"
     self.command_usage = "filter <type>"
     self.command_pattern = re.compile(r"^filter\s+(.+)$")
-    self.unmatched_command_pattern_message = "Use: filter <type>"
+    self.unmatched_command_pattern_message = f"Use: {self.command_usage}"
     self.no_matching_tasks_message = f'No tasks found of type "{task_type}".'
     self.task_type = task_type
 ```
@@ -229,7 +242,7 @@ so the dispatcher knows this command may be responsible for the input:
 ```python
 @classmethod
 def match_user_response_with_command_keyword(cls, user_response: str) -> bool:
-    command = cls("todo")
+    command = cls(TASK_TYPES[0])
     return user_response == command.command_keyword or user_response.startswith(
         f"{command.command_keyword} "
     )
@@ -246,11 +259,11 @@ succeeds:
 @classmethod
 def parse_user_response_with_command_pattern(
     cls, user_response: str
-) -> Command | str | None:
+) -> CommandFilter | str | None:
     if not cls.match_user_response_with_command_keyword(user_response):
         return None
 
-    command = cls("todo")
+    command = cls(TASK_TYPES[0])
     matched = command.command_pattern.fullmatch(user_response)
     if matched is None or matched.group(1) not in TASK_TYPES:
         return command.unmatched_command_pattern_message
@@ -285,7 +298,11 @@ command's `execute_command` method reads the task collection; it does not change
 
 ### 7. Trigger CI and complete the pull request
 
+Add or update the relevant user story, acceptance examples, and pytest coverage in
+`docs/feature-acceptance.md`.
+
 Add tests for each supported task type, a valid type with no matching tasks, and invalid filter
 input to `tests/test_command_line_interface.py`.
 
-Then open a pull request on GitHub and wait for the GitHub Actions checks to pass.
+Run the local CI checks listed above, then open a pull request and ensure the GitHub Actions
+checks pass.

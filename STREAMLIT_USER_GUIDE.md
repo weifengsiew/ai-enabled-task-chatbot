@@ -17,21 +17,6 @@ replace the port with `7861` in the command and URL.
 
 Meow is intended for local use. Do not expose it publicly.
 
-## Cat-themed workspace
-
-Meow uses friendly cat illustrations to make each workflow easier to recognize.
-The illustrations are decorative and always paired with clear text labels.
-
-| Workflow | Meow’s visual cue |
-| --- | --- |
-| Chat about task | <img src="assets/cats/chat-cat.png" alt="Chat cat with speech bubble" width="120"> |
-| Create task | <img src="assets/cats/create-cat.png" alt="Cat painting a task" width="120"> |
-| Search and update task | <img src="assets/cats/search-cat.png" alt="Detective cat with magnifying glass" width="120"> |
-| View todo tasks | <img src="assets/cats/todo-cat.png" alt="Cat doing homework" width="120"> |
-| View deadline tasks | <img src="assets/cats/deadline-cat.png" alt="Cat with a clock" width="120"> |
-| View recurring tasks | <img src="assets/cats/recurring-cat.png" alt="Cat playing with a yarn ball" width="120"> |
-| View event tasks | <img src="assets/cats/event-cat.png" alt="Cat in a suit and tie" width="120"> |
-
 ## Sign in or sign up
 
 On the sign-in page:
@@ -125,10 +110,7 @@ you select **Confirm**. Select **Cancel** to reject the proposal. A deletion
 proposal uses a stronger warning because it cannot be undone, while retaining
 the same **Confirm** and **Cancel** controls. Event proposals require an end
 later than their start. Recurring-task proposals support one weekday and an
-optional time. Existing-task changes use the stable task ID shown by Meow. Note
-replacement requires a non-empty replacement note; remove a note through
-**Search and update task** instead. Other updates remain available through the
-guided task workspaces.
+optional time. Use **Search and update task** for other changes.
 
 ## Create tasks
 
@@ -138,8 +120,7 @@ type:
 - **Todo** — description and date.
 - **Deadline** — description, date, and time.
 - **Event** — description, start date/time, and end date/time.
-- **Recurring** — description, day of week, and time. For example, choose
-  Wednesday and 9:00 PM to create `every Wednesday at 21:00`.
+- **Recurring** — description, day of week, and time.
 
 Select **Save created task**. Only fields relevant to the selected task type
 are displayed.
@@ -156,9 +137,6 @@ Use **Search and update task** to search by:
 Select a result to open its update form. You can edit its fields, choose
 **Mark done** or **Mark undone**, and select **Save updated task**. Date and
 time fields use clickable pickers.
-
-Every task has a stable ID shown in search results. Deleting another task does
-not renumber or reuse existing IDs.
 
 To delete a selected task, confirm the deletion and select **Delete**. The task
 is removed from your saved task list and search results.
